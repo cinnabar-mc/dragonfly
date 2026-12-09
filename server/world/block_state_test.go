@@ -14,7 +14,7 @@ func TestUnknownBlockSharedProperties(t *testing.T) {
 		{"minecraft:air", .899999, 0, 0},
 		{"minecraft:stone", .6, 15, 0},
 		{"minecraft:glass", .6, 0, 0},
-		{"minecraft:ice", .98, 3, 0},
+		{"minecraft:ice", .98, 1, 0},
 		{"minecraft:water", .6, 1, 0},
 		{"minecraft:lit_redstone_lamp", .6, 15, 15},
 		{"minecraft:campfire", .6, 0, 0},

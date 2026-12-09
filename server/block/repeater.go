@@ -12,6 +12,7 @@ type Repeater struct {
 	// Delay is the encoded delay, from zero to three.
 	Delay   int
 	Powered bool
+	Locked  bool
 }
 
 // EncodeBlock encodes the repeater's palette state.
@@ -20,7 +21,7 @@ func (r Repeater) EncodeBlock() (string, map[string]any) {
 	if r.Powered {
 		name = "minecraft:powered_repeater"
 	}
-	return name, map[string]any{"minecraft:cardinal_direction": r.Facing.String(), "repeater_delay": int32(r.Delay)}
+	return name, map[string]any{"minecraft:cardinal_direction": r.Facing.String(), "repeater_delay": int32(r.Delay), "locked": boolByte(r.Locked)}
 }
 
 // EncodeItem returns the shared item identity of powered and unpowered states.
@@ -31,7 +32,9 @@ func allRepeaters() (all []world.BlockType) {
 	for _, facing := range cube.Directions() {
 		for delay := range 4 {
 			for _, powered := range []bool{false, true} {
-				all = append(all, Repeater{Facing: facing, Delay: delay, Powered: powered})
+				for _, locked := range []bool{false, true} {
+					all = append(all, Repeater{Facing: facing, Delay: delay, Powered: powered, Locked: locked})
+				}
 			}
 		}
 	}
