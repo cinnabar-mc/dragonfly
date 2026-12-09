@@ -7,7 +7,7 @@ replace github.com/sandertv/gophertunnel => github.com/hashimthearab/gophertunne
 require (
 	github.com/brentp/intintmap v0.0.0-20251106190759-56907b1f8479
 	github.com/cespare/xxhash/v2 v2.3.0
-	github.com/cinnabar-mc/protocolgen/generated/data v0.0.0-20261209130607-aa1de9352367
+	github.com/cinnabar-mc/protocolgen/generated/data v0.0.0-20261209132155-c88489e56a61
 	github.com/df-mc/go-nethernet v1.0.27-0.20261104184408-4c06b550759d
 	github.com/df-mc/goleveldb v1.1.9
 	github.com/df-mc/worldupgrader v1.0.22
