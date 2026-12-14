@@ -52,6 +52,20 @@ func TestBreakDuration(t *testing.T) {
 			wantTicks: 4,
 		},
 		{
+			name:      "haste applies only its speed multiplier to Geyser's obsidian",
+			block:     block.Obsidian{Geyser: true},
+			stack:     diamondPick,
+			ctx:       block.BreakContext{HasteLevel: 3},
+			wantTicks: 118,
+		},
+		{
+			name:      "haste applies both multipliers to vanilla obsidian",
+			block:     block.Obsidian{},
+			stack:     diamondPick,
+			ctx:       block.BreakContext{HasteLevel: 3},
+			wantTicks: 48,
+		},
+		{
 			name:      "grounded best tool",
 			block:     block.Stone{},
 			stack:     diamondPick,

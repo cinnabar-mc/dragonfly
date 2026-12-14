@@ -62,20 +62,20 @@ func runtimeIDOf(t *testing.T, registry *BasicBlockRegistry, name string) uint32
 	return rid
 }
 
-// Without hashed network IDs, states may share a hash: Finalize does not panic, nothing is salted,
-// and the shared hash resolves to the lower runtime ID.
-func TestFinalizeKeepsNetworkHashCollisionsWithoutHashedIDs(t *testing.T) {
+// Without hashed network IDs, Finalize salts nothing: of two colliding states, the later in runtime
+// ID order takes the next free hash, as the client's hashed palette does.
+func TestFinalizeMovesNetworkHashCollisionsWithoutHashedIDs(t *testing.T) {
 	hash := requireCollision(t)
 	registry := registryWith(t, false, collideA, collideB)
 
 	a, b := runtimeIDOf(t, registry, collideA), runtimeIDOf(t, registry, collideB)
-	for _, rid := range []uint32{a, b} {
-		if got, _ := registry.RuntimeIDToHash(rid); got != hash {
-			t.Fatalf("RuntimeIDToHash(%d) = %#08x, want the shared %#08x", rid, got, hash)
+	for rid, want := range map[uint32]uint32{min(a, b): hash, max(a, b): hash + 1} {
+		if got, _ := registry.RuntimeIDToHash(rid); got != want {
+			t.Fatalf("RuntimeIDToHash(%d) = %#08x, want %#08x", rid, got, want)
 		}
-	}
-	if got, _ := registry.HashToRuntimeID(hash); got != min(a, b) {
-		t.Fatalf("HashToRuntimeID(%#08x) = %d, want the lower runtime ID %d", hash, got, min(a, b))
+		if got, _ := registry.HashToRuntimeID(want); got != rid {
+			t.Fatalf("HashToRuntimeID(%#08x) = %d, want %d", want, got, rid)
+		}
 	}
 	for _, name := range []string{collideA, collideB} {
 		if salt, ok := registry.NetworkHashSalt(name); ok {

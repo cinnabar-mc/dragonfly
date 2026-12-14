@@ -96,7 +96,7 @@ func (d CopperDoor) NeighbourUpdateTick(pos, changedNeighbour cube.Pos, tx *worl
 	}
 }
 
-// UseOnBlock handles the directional placing of doors
+// UseOnBlock places both door halves and chooses the hinge from nearby blocks.
 func (d CopperDoor) UseOnBlock(pos cube.Pos, face cube.Face, _ mgl64.Vec3, tx *world.Tx, user item.User, ctx *item.UseContext) bool {
 	var ok bool
 	pos, ok = doorPlacementPosition(pos, face, tx, d)

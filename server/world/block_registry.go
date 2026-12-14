@@ -7,6 +7,7 @@ import (
 	"math/bits"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/brentp/intintmap"
@@ -290,8 +291,8 @@ func (br *BasicBlockRegistry) registerBlockActorLocked(name, id string) {
 // UseHashedNetworkIDs declares that the registry's states go to clients as network block hashes, as they do for a
 // server that sets StartGame's UseBlockNetworkIDHashes. Finalize then gives every state a unique hash: a custom block
 // with a state whose hash an earlier state already has gets the hidden NetworkHashSaltProperty (see NetworkHashSalt),
-// and a collision between two states that are not custom blocks panics, naming both. Without it, states may share a
-// hash, and HashToRuntimeID resolves a shared hash to the lowest of their runtime IDs.
+// and a collision between two states that are not custom blocks panics, naming both. Without it, the later of two
+// colliding states takes the next free hash, as the client's hashed palette does.
 //
 // UseHashedNetworkIDs panics on a finalized registry.
 func (br *BasicBlockRegistry) UseHashedNetworkIDs() {
@@ -372,18 +373,37 @@ func (br *BasicBlockRegistry) Clone() *BasicBlockRegistry {
 	return br2
 }
 
-func (br *BasicBlockRegistry) addCustomBlockState(s BlockState, scratch []byte) ([]byte, error) {
+// hasBlock reports whether the registry holds a state of the block named.
+func (br *BasicBlockRegistry) hasBlock(name string) bool {
+	br.mu.Lock()
+	defer br.mu.Unlock()
+	_, ok := br.blockProperties[name]
+	return ok
+}
+
+// repeatableState reports whether b may hold a state another runtime ID holds too: a state of a
+// server's custom block, whose permutation bits the client cuts to 16.
+func repeatableState(b Block) bool {
+	u, ok := b.(unknownBlock)
+	return ok && !strings.HasPrefix(u.Name, "minecraft:")
+}
+
+// addCustomBlockState appends a state of a custom block. A block of more permutation bits than the
+// client keeps repeats states, which each take a runtime ID; a state's lookup finds the last, the
+// one its network hash resolves to.
+// skipKnown skips a state already registered, for a block the registry held before.
+func (br *BasicBlockRegistry) addCustomBlockState(s BlockState, skipKnown bool, scratch []byte) ([]byte, error) {
 	br.mu.Lock()
 	defer br.mu.Unlock()
 
 	h := stateHash{name: s.Name, properties: hashProperties(s.Properties)}
-	if _, ok := br.stateRuntimeIDs[h]; ok {
+	if _, ok := br.stateRuntimeIDs[h]; ok && skipKnown {
 		return scratch, nil
 	}
 	var netHash uint32
-	if br.finalized {
+	if br.finalized && br.hashedNetworkIDs {
 		netHash, scratch = networkBlockHash(s.Name, s.Properties, scratch)
-		if other, ok := br.networkhashToRids[netHash]; ok && br.hashedNetworkIDs {
+		if other, ok := br.networkhashToRids[netHash]; ok {
 			otherName, otherProperties := br.blocks[other].EncodeBlock()
 			return scratch, fmt.Errorf("network block hash %#08x of (%s %+v) is already (%s %+v)'s, and runtime IDs go to clients as network block hashes", netHash, s.Name, s.Properties, otherName, otherProperties)
 		}
@@ -391,9 +411,8 @@ func (br *BasicBlockRegistry) addCustomBlockState(s BlockState, scratch []byte) 
 	if _, ok := br.blockProperties[s.Name]; !ok {
 		br.blockProperties[s.Name] = s.Properties
 	}
-
 	rid := uint32(len(br.blocks))
-	br.blocks = append(br.blocks, unknownBlock{BlockState: s})
+	br.blocks = append(br.blocks, newUnknownBlock(s))
 	br.stateRuntimeIDs[h] = rid
 	if !br.finalized {
 		return scratch, nil
@@ -404,12 +423,41 @@ func (br *BasicBlockRegistry) addCustomBlockState(s BlockState, scratch []byte) 
 		br.rebuildBlockHashesLocked()
 	}
 	br.blockInfos = append(br.blockInfos, defaultUnknownBlockInfo())
-
-	if _, ok := br.networkhashToRids[netHash]; !ok {
+	if br.hashedNetworkIDs {
 		br.networkhashToRids[netHash] = rid
+		br.ridsToNetworkhash = append(br.ridsToNetworkhash, netHash)
+		return scratch, nil
 	}
-	br.ridsToNetworkhash = append(br.ridsToNetworkhash, netHash)
+	br.ridsToNetworkhash = append(br.ridsToNetworkhash, 0)
+	scratch = br.assignNetworkHashLocked(rid, s.Name, s.Properties, scratch)
 	return scratch, nil
+}
+
+// assignNetworkHashLocked gives rid the network ID the client's hashed palette gives it, assigned
+// in runtime ID order: its state hash, or the next free one past a hash another block took. A
+// state of the same block takes the hash over.
+func (br *BasicBlockRegistry) assignNetworkHashLocked(rid uint32, name string, properties map[string]any, scratch []byte) []byte {
+	var netHash uint32
+	netHash, scratch = networkBlockHash(name, properties, scratch)
+	if name != "minecraft:unknown" {
+		for {
+			other, ok := br.networkhashToRids[netHash]
+			if !ok {
+				break
+			}
+			if otherName, _ := br.blocks[other].EncodeBlock(); otherName == name {
+				break
+			}
+			if netHash > 0xfffffffc {
+				netHash = 0
+				continue
+			}
+			netHash++
+		}
+	}
+	br.networkhashToRids[netHash] = rid
+	br.ridsToNetworkhash[rid] = netHash
+	return scratch
 }
 
 func (br *BasicBlockRegistry) rebuildBlockHashesLocked() {
@@ -537,7 +585,7 @@ func (br *BasicBlockRegistry) registerBlockStateLocked(s BlockState) {
 		br.blockProperties[s.Name] = s.Properties
 	}
 	rid := uint32(len(br.blocks))
-	br.blocks = append(br.blocks, unknownBlock{BlockState: s})
+	br.blocks = append(br.blocks, newUnknownBlock(s))
 	br.stateRuntimeIDs[h] = rid
 }
 
@@ -562,6 +610,7 @@ func (br *BasicBlockRegistry) finalizeLocked() {
 	br.bitSize = bits.Len64(uint64(len(br.blocks)))
 	br.blockInfos = make([]blockInfo, len(br.blocks))
 	br.hashes = intintmap.New(len(br.blocks), 0.999)
+	br.networkhashToRids = make(map[uint32]uint32, len(br.blocks))
 	br.ridsToNetworkhash = make([]uint32, len(br.blocks))
 	br.stateRuntimeIDs = make(map[stateHash]uint32, len(br.blocks))
 	networkHashScratch := make([]byte, 0, 0xff)
@@ -575,9 +624,10 @@ func (br *BasicBlockRegistry) finalizeLocked() {
 			br.airRID = rid
 			foundAir = true
 		}
-		if _, ok := br.stateRuntimeIDs[h]; ok {
+		if _, ok := br.stateRuntimeIDs[h]; ok && !repeatableState(b) {
 			panic(fmt.Sprintf("cannot register the same state twice (%s %+v)", name, properties))
 		}
+		// A repeated state resolves to its last runtime ID, as its network hash does.
 		br.stateRuntimeIDs[h] = rid
 
 		info := defaultUnknownBlockInfo()
@@ -609,10 +659,17 @@ func (br *BasicBlockRegistry) finalizeLocked() {
 			}
 			br.hashes.Put(h, int64(rid))
 		}
-		br.ridsToNetworkhash[rid], networkHashScratch = networkBlockHash(name, properties, networkHashScratch)
+		if br.hashedNetworkIDs {
+			br.ridsToNetworkhash[rid], networkHashScratch = networkBlockHash(name, properties, networkHashScratch)
+		} else {
+			networkHashScratch = br.assignNetworkHashLocked(rid, name, properties, networkHashScratch)
+		}
 	}
-	if err := br.indexNetworkHashesLocked(); err != nil {
-		panic(err)
+	// A hash sent as a runtime ID must be its state's own, so colliding custom blocks are salted, not moved.
+	if br.hashedNetworkIDs {
+		if err := br.indexNetworkHashesLocked(); err != nil {
+			panic(err)
+		}
 	}
 	if !foundAir {
 		panic("BlockRegistry.Finalize: no minecraft:air block state registered")

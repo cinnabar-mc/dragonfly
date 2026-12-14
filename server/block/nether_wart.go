@@ -54,7 +54,7 @@ func (n NetherWart) NeighbourUpdateTick(pos, _ cube.Pos, tx *world.Tx) {
 
 // BreakInfo ...
 func (n NetherWart) BreakInfo() BreakInfo {
-	return cropBreakInfo(0, nothingEffective, cropDrop{item: n, count: func(enchantments []item.Enchantment) int {
+	return cropBreakInfo(0, hoeEffective, cropDrop{item: n, count: func(enchantments []item.Enchantment) int {
 		if n.Age < 3 {
 			return 1
 		}
@@ -83,4 +83,14 @@ func allNetherWart() (wart []world.Block) {
 		wart = append(wart, NetherWart{Age: i})
 	}
 	return
+}
+
+// WithAmbientState ...
+func (n NetherWart) WithAmbientState(b world.Block) (world.Block, bool) {
+	other, ok := b.(NetherWart)
+	if !ok {
+		return n, false
+	}
+	n.Age = other.Age
+	return n, true
 }

@@ -48,6 +48,7 @@ const (
 	hashCobblestone
 	hashCobweb
 	hashCocoaBean
+	hashComparator
 	hashComposter
 	hashConcrete
 	hashConcretePowder
@@ -76,11 +77,13 @@ const (
 	hashDiorite
 	hashDirt
 	hashDirtPath
+	hashDispenser
 	hashDoubleFlower
 	hashDoubleTallGrass
 	hashDragonEgg
 	hashDriedKelp
 	hashDripstone
+	hashDropper
 	hashEmerald
 	hashEmeraldOre
 	hashEnchantingTable
@@ -157,10 +160,12 @@ const (
 	hashNetherite
 	hashNetherrack
 	hashNote
+	hashObserver
 	hashObsidian
 	hashPackedIce
 	hashPackedMud
 	hashPinkPetals
+	hashPiston
 	hashPlanks
 	hashPodzol
 	hashPolishedBlackstoneBrick
@@ -187,6 +192,7 @@ const (
 	hashRedstoneTorch
 	hashRedstoneWire
 	hashReinforcedDeepslate
+	hashRepeater
 	hashResin
 	hashResinBricks
 	hashRespawnAnchor
@@ -436,6 +442,10 @@ func (c CocoaBean) Hash() (uint64, uint64) {
 	return hashCocoaBean, uint64(c.Facing) | uint64(c.Age)<<2
 }
 
+func (c Comparator) Hash() (uint64, uint64) {
+	return hashComparator, uint64(c.Facing) | uint64(boolByte(c.Powered))<<2 | uint64(boolByte(c.OutputLit))<<3 | uint64(boolByte(c.Subtract))<<4
+}
+
 func (c Composter) Hash() (uint64, uint64) {
 	return hashComposter, uint64(c.Level)
 }
@@ -548,6 +558,10 @@ func (DirtPath) Hash() (uint64, uint64) {
 	return hashDirtPath, 0
 }
 
+func (d Dispenser) Hash() (uint64, uint64) {
+	return hashDispenser, uint64(d.Facing) | uint64(boolByte(d.Triggered))<<3
+}
+
 func (d DoubleFlower) Hash() (uint64, uint64) {
 	return hashDoubleFlower, uint64(boolByte(d.UpperPart)) | uint64(d.Type.Uint8())<<1
 }
@@ -566,6 +580,10 @@ func (DriedKelp) Hash() (uint64, uint64) {
 
 func (Dripstone) Hash() (uint64, uint64) {
 	return hashDripstone, 0
+}
+
+func (d Dropper) Hash() (uint64, uint64) {
+	return hashDropper, uint64(d.Facing) | uint64(boolByte(d.Triggered))<<3
 }
 
 func (Emerald) Hash() (uint64, uint64) {
@@ -872,8 +890,12 @@ func (Note) Hash() (uint64, uint64) {
 	return hashNote, 0
 }
 
+func (o Observer) Hash() (uint64, uint64) {
+	return hashObserver, uint64(o.Facing) | uint64(boolByte(o.Powered))<<3
+}
+
 func (o Obsidian) Hash() (uint64, uint64) {
-	return hashObsidian, uint64(boolByte(o.Crying))
+	return hashObsidian, uint64(boolByte(o.Crying)) | uint64(boolByte(o.Geyser))<<1
 }
 
 func (PackedIce) Hash() (uint64, uint64) {
@@ -886,6 +908,10 @@ func (PackedMud) Hash() (uint64, uint64) {
 
 func (p PinkPetals) Hash() (uint64, uint64) {
 	return hashPinkPetals, uint64(p.AdditionalCount) | uint64(p.Facing)<<8
+}
+
+func (p Piston) Hash() (uint64, uint64) {
+	return hashPiston, uint64(p.Facing) | uint64(boolByte(p.Sticky))<<3
 }
 
 func (p Planks) Hash() (uint64, uint64) {
@@ -990,6 +1016,10 @@ func (r RedstoneWire) Hash() (uint64, uint64) {
 
 func (ReinforcedDeepslate) Hash() (uint64, uint64) {
 	return hashReinforcedDeepslate, 0
+}
+
+func (r Repeater) Hash() (uint64, uint64) {
+	return hashRepeater, uint64(r.Facing) | uint64(r.Delay)<<2 | uint64(boolByte(r.Powered))<<10 | uint64(boolByte(r.Locked))<<11
 }
 
 func (Resin) Hash() (uint64, uint64) {

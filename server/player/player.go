@@ -573,46 +573,26 @@ func (p *Player) updateFallState(distanceThisTick float64) {
 
 // fall is called when a falling entity hits the ground.
 func (p *Player) fall(distance float64) {
-	if pos, lander, ok := p.landedOn(); ok {
+	if pos, lander, ok := p.landedOn(); ok && p.GameMode() != world.GameModeSpectator {
 		lander.EntityLand(pos, p.tx, p, &distance)
 	}
-	dmg := distance - 3
+	jumpBoost := 0
 	if boost, ok := p.Effect(effect.JumpBoost); ok {
-		dmg -= float64(boost.Level())
+		jumpBoost = boost.Level()
 	}
-	if dmg < 0.5 {
-		return
+	if dmg := entity.FallDamage(distance, jumpBoost); dmg > 0 {
+		p.Hurt(dmg, entity.FallDamageSource{})
 	}
-	p.Hurt(math.Ceil(dmg), entity.FallDamageSource{})
 }
 
 // landedOn returns the first block.EntityLander the Player came to rest on, along with its position.
 func (p *Player) landedOn() (cube.Pos, block.EntityLander, bool) {
-	low, high := p.blocksUnder()
-	for x := low[0]; x <= high[0]; x++ {
-		for z := low[2]; z <= high[2]; z++ {
-			pos := cube.Pos{x, low[1], z}
-			if lander, ok := p.tx.Block(pos).(block.EntityLander); ok {
-				return pos, lander, true
-			}
-		}
-	}
-	return cube.Pos{}, nil, false
+	return block.LandedOn(p.tx, Type.BBox(p).Translate(p.Position()))
 }
 
-// blocksUnder returns the corners of the range of block positions directly below the Player. Every block in that range
-// is one the Player stands on: the Player is narrower than a block, so it may rest on the edge of one with its centre
-// over the block beside it, and looking only below its centre would miss the block it is actually standing on.
+// blocksUnder returns the corners of the range of block positions directly below the Player.
 func (p *Player) blocksUnder() (low, high cube.Pos) {
-	box := Type.BBox(p).Translate(p.Position())
-	// The Y is taken from the box itself, while the horizontal range is taken from a slightly smaller box so that a
-	// Player resting exactly on the boundary between two blocks does not reach into the column beside the one it
-	// stands on.
-	y := int(math.Floor(box.Min()[1] - 0.0001))
-	horizontal := box.Grow(-0.0001)
-	low, high = cube.PosFromVec3(horizontal.Min()), cube.PosFromVec3(horizontal.Max())
-	low[1], high[1] = y, y
-	return low, high
+	return block.BlocksUnder(Type.BBox(p).Translate(p.Position()))
 }
 
 // Hurt hurts the player for a given amount of damage. The source passed
@@ -727,13 +707,11 @@ func (p *Player) applyTotemEffects() {
 // enchantments on the individual pieces.
 // The damage returned will be at the least 0.
 func (p *Player) FinalDamageFrom(dmg float64, src world.DamageSource) float64 {
-	dmg = max(dmg, 0)
-
-	dmg -= p.Armour().DamageReduction(dmg, src)
+	resistance := 0
 	if res, ok := p.Effect(effect.Resistance); ok {
-		dmg *= effect.Resistance.Multiplier(src, res.Level())
+		resistance = res.Level()
 	}
-	return dmg
+	return inventory.FinalDamage(dmg, src, resistance, p.Armour().Items()...)
 }
 
 // Explode ...
@@ -911,7 +889,7 @@ func (p *Player) kill(src world.DamageSource) {
 	p.StopSprinting()
 
 	pos := p.Position()
-	if !keepInv {
+	if !keepInv && p.GameMode() != world.GameModeSpectator {
 		p.dropItems()
 	}
 	for _, e := range p.Effects() {
@@ -1570,10 +1548,26 @@ func (p *Player) SetGameMode(mode world.GameMode) {
 	if !mode.AllowsFlying() {
 		p.StopFlying()
 	}
-	if !mode.Visible() {
+	if !mode.Visible() && mode != world.GameModeSpectator {
 		p.SetInvisible()
 	} else if !previous.Visible() {
 		p.SetVisible()
+	}
+	if mode == world.GameModeSpectator {
+		p.session().CloseContainer(p.tx)
+		if pos, ok := p.Sleeping(); ok {
+			p.Wake()
+			if b, ok := p.tx.Block(pos).(block.Bed); ok {
+				if safe, ok := b.SafeSpawn(pos, p.tx); ok {
+					p.teleport(safe.Vec3Middle())
+				}
+			}
+		}
+		p.StopGliding()
+		if p.usingItem {
+			p.usingItem = false
+			p.updateState()
+		}
 	}
 
 	p.session().SendGameMode(p)
@@ -1624,6 +1618,9 @@ func (p *Player) SetCooldown(item world.Item, cooldown time.Duration) {
 // unless the held item implements the item.Usable interface, in which case it will be activated.
 // This generally happens for items such as throwable items like snowballs.
 func (p *Player) UseItem() {
+	if p.GameMode() == world.GameModeSpectator {
+		return
+	}
 	i, _ := p.HeldItems()
 	ctx := NewEventContext(p.tx, p)
 	if p.HasCooldown(i.Item()) {
@@ -1869,11 +1866,11 @@ func (p *Player) useHeldItemOnBlock(pos cube.Pos, face cube.Face, clickPos mgl64
 	case world.Block:
 		// The item IS a block, meaning it is being placed.
 		replacedPos := pos
-		if replaceable, ok := b.(block.Replaceable); !ok || !replaceable.ReplaceableBy(ib) {
+		if !world.CanReplace(b, ib) {
 			// The block clicked was either not replaceable, or not replaceable using the block passed.
 			replacedPos = pos.Side(face)
 		}
-		if replaceable, ok := p.tx.Block(replacedPos).(block.Replaceable); !ok || !replaceable.ReplaceableBy(ib) || replacedPos.OutOfBounds(p.tx.Range()) {
+		if !world.CanReplace(p.tx.Block(replacedPos), ib) || replacedPos.OutOfBounds(p.tx.Range()) {
 			return
 		}
 		if deriver, ok := ib.(world.StateDeriver); ok {
@@ -2193,25 +2190,20 @@ func (p *Player) placeBlock(pos cube.Pos, b world.Block, ignoreBBox bool) bool {
 // If the only entity preventing the block from being placed is the player
 // itself, the second bool returned is true too.
 func (p *Player) obstructedPos(pos cube.Pos, b world.Block) (obstructed, selfOnly bool) {
-	blockBoxes := b.Model().BBox(pos, p.tx)
-	for i, box := range blockBoxes {
-		blockBoxes[i] = box.Translate(pos.Vec3())
-	}
-
+	model := world.NewPlacementModel(p.tx, pos, b)
 	for e := range p.tx.EntitiesWithin(cube.Box(-3, -3, -3, 3, 3, 3).Translate(pos.Vec3())) {
-		t := e.H().Type()
-		switch t {
-		case entity.ItemType, entity.ArrowType, entity.ExperienceOrbType:
+		if g, ok := e.(interface{ GameMode() world.GameMode }); ok && g.GameMode() == world.GameModeSpectator {
 			continue
-		default:
-			if cube.AnyIntersections(blockBoxes, t.BBox(e).Translate(e.Position()).Grow(-1e-4)) {
-				obstructed = true
-				if e.H() == p.handle {
-					continue
-				}
-				return true, false
-			}
 		}
+		t := e.H().Type()
+		if !model.Obstructed(world.PlacementActor{Type: t, Bounds: t.BBox(e).Translate(e.Position())}) {
+			continue
+		}
+		obstructed = true
+		if e.H() == p.handle {
+			continue
+		}
+		return true, false
 	}
 	return obstructed, true
 }
@@ -2237,7 +2229,12 @@ func (p *Player) BreakBlock(pos cube.Pos) {
 
 	xp := 0
 	if breakable, ok := b.(block.Breakable); ok && !p.GameMode().CreativeInventory() {
-		if _, hasSilkTouch := held.Enchantment(enchantment.SilkTouch); !hasSilkTouch {
+		t, ok := held.Item().(item.Tool)
+		if !ok {
+			t = item.ToolNone{}
+		}
+		// A block only drops experience if the tool used is able to harvest it.
+		if _, hasSilkTouch := held.Enchantment(enchantment.SilkTouch); !hasSilkTouch && breakable.BreakInfo().Harvestable(t) {
 			xp = breakable.BreakInfo().XPDrops.RandomValue()
 		}
 	}
@@ -3085,6 +3082,9 @@ func (p *Player) checkBlockCollisions(vel mgl64.Vec3) {
 
 // checkEntityInsiders checks if the player is colliding with any EntityInsider blocks.
 func (p *Player) checkEntityInsiders(entityBBox cube.BBox) {
+	if p.GameMode() == world.GameModeSpectator {
+		return
+	}
 	box := entityBBox.Grow(-0.0001)
 	low, high := cube.PosFromVec3(box.Min()), cube.PosFromVec3(box.Max())
 
@@ -3112,7 +3112,7 @@ func (p *Player) checkEntityInsiders(entityBBox cube.BBox) {
 
 // checkEntitySteppers checks if the player is standing on any EntityStepper blocks.
 func (p *Player) checkEntitySteppers() {
-	if !p.OnGround() {
+	if !p.OnGround() || p.GameMode() == world.GameModeSpectator {
 		return
 	}
 	low, high := p.blocksUnder()

@@ -20,6 +20,7 @@ func init() {
 	world.RegisterBlock(BambooMosaic{})
 	world.RegisterBlock(Barrier{})
 	world.RegisterBlock(Beacon{})
+	world.RegisterBlock(Beehive{})
 	world.RegisterBlock(Bell{})
 	world.RegisterBlock(Bedrock{InfiniteBurning: true})
 	world.RegisterBlock(Bedrock{})
@@ -27,6 +28,7 @@ func init() {
 	world.RegisterBlock(Bookshelf{})
 	world.RegisterBlock(Bricks{})
 	world.RegisterBlock(Calcite{})
+	world.RegisterBlock(Cauldron{})
 	world.RegisterBlock(Cinnabar{})
 	world.RegisterBlock(Cinnabar{Chiseled: true})
 	world.RegisterBlock(CinnabarBricks{})
@@ -38,7 +40,9 @@ func init() {
 	world.RegisterBlock(Cobblestone{})
 	world.RegisterBlock(Cobweb{})
 	world.RegisterBlock(Conduit{})
+	world.RegisterBlock(Crafter{})
 	world.RegisterBlock(CraftingTable{})
+	world.RegisterBlock(DaylightDetector{})
 	world.RegisterBlock(DeadBush{})
 	world.RegisterBlock(DeepslateBricks{Cracked: true})
 	world.RegisterBlock(DeepslateBricks{})
@@ -81,11 +85,13 @@ func init() {
 	for _, b := range allInfestedDeepslate() {
 		world.RegisterBlock(b)
 	}
+	world.RegisterBlock(HangingSign{})
 	world.RegisterBlock(InvisibleBedrock{})
 	registerAll(allIronBars())
 	world.RegisterBlock(Iron{})
 	world.RegisterBlock(Jukebox{})
 	world.RegisterBlock(Lapis{})
+	world.RegisterBlock(Lodestone{})
 	world.RegisterBlock(LilyPad{})
 	world.RegisterBlock(Magma{})
 	world.RegisterBlock(Melon{})
@@ -105,6 +111,8 @@ func init() {
 	world.RegisterBlock(Note{})
 	world.RegisterBlock(Obsidian{Crying: true})
 	world.RegisterBlock(Obsidian{})
+	world.RegisterNetworkBlock(Obsidian{Geyser: true, Crying: true})
+	world.RegisterNetworkBlock(Obsidian{Geyser: true})
 	world.RegisterBlock(PackedIce{})
 	world.RegisterBlock(PackedMud{})
 	world.RegisterBlock(Podzol{})
@@ -123,7 +131,9 @@ func init() {
 	world.RegisterBlock(Resin{})
 	world.RegisterBlock(Sand{Red: true})
 	world.RegisterBlock(Sand{})
+	world.RegisterBlock(SculkSensor{})
 	world.RegisterBlock(SeaLantern{})
+	world.RegisterBlock(Shelf{})
 	world.RegisterBlock(Shroomlight{})
 	world.RegisterBlock(Slime{})
 	world.RegisterBlock(SmithingTable{})
@@ -133,12 +143,6 @@ func init() {
 		world.RegisterBlock(b)
 	}
 	for _, b := range allTurtleEggs() {
-		world.RegisterBlock(b)
-	}
-	for _, b := range allRepeaters() {
-		world.RegisterBlock(b)
-	}
-	for _, b := range allComparators() {
 		world.RegisterBlock(b)
 	}
 	world.RegisterBlock(SoulSand{})
@@ -291,6 +295,12 @@ func init() {
 	registerAll(allCopperLanterns())
 	registerAll(allCopperTorches())
 	registerAll(allCopperTrapdoors())
+	registerAll(allRepeaters())
+	registerAll(allComparators())
+	registerAll(allPistons())
+	registerAll(allObservers())
+	registerAll(allDispensers())
+	registerAll(allDroppers())
 }
 
 func init() {
@@ -391,6 +401,13 @@ func init() {
 	world.RegisterItem(Lapis{})
 	world.RegisterItem(Lectern{})
 	world.RegisterItem(Lever{})
+	world.RegisterItem(Repeater{})
+	world.RegisterItem(Comparator{})
+	world.RegisterItem(Piston{})
+	world.RegisterItem(Piston{Sticky: true})
+	world.RegisterItem(Observer{})
+	world.RegisterItem(Dispenser{})
+	world.RegisterItem(Dropper{})
 	world.RegisterItem(LilyPad{})
 	world.RegisterItem(Magma{})
 	world.RegisterItem(LitPumpkin{})

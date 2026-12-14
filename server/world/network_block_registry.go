@@ -4,12 +4,27 @@ import (
 	"slices"
 	"strings"
 
+	sharedregistry "github.com/cinnabar-mc/protocolgen/generated/data/registry"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 )
 
+// networkBlocks holds the implementations registered using RegisterNetworkBlock by name.
+var networkBlocks = make(map[string]Block)
+
+// RegisterNetworkBlock registers the implementation of a custom block that only exists in palettes advertising it,
+// never in the default registry. It must be called during initialisation and panics if the block has properties.
+func RegisterNetworkBlock(b Block) {
+	name, properties := b.EncodeBlock()
+	if len(properties) != 0 {
+		panic("network block " + name + " has properties")
+	}
+	networkBlocks[name] = b
+}
+
 // NewNetworkBlockRegistry builds a finalized registry for a StartGame block palette.
-// Vanilla data-driven blocks participate only when advertised, while built-in
-// vanilla blocks always participate. Advertised custom implementations are
+// Vanilla data-driven blocks that need a definition participate only when advertised,
+// while built-in vanilla blocks, including data-driven definitions that only add
+// components to them, always participate. Advertised custom implementations are
 // retained; other custom states come from the advertised definitions.
 // The returned registry is independent of DefaultBlockRegistry.
 func NewNetworkBlockRegistry(entries []protocol.BlockEntry) (BlockRegistry, error) {
@@ -18,7 +33,9 @@ func NewNetworkBlockRegistry(entries []protocol.BlockEntry) (BlockRegistry, erro
 	implementations := make(map[string]CustomBlock)
 	omitted := make(map[string]struct{}, len(DataDrivenBlocks()))
 	for _, block := range DataDrivenBlocks() {
-		omitted[block.Name] = struct{}{}
+		if sharedregistry.DefinitionOnly(block.Name) {
+			omitted[block.Name] = struct{}{}
+		}
 	}
 	for _, block := range registry.blocks {
 		name, _ := block.EncodeBlock()
@@ -58,11 +75,14 @@ func NewNetworkBlockRegistry(entries []protocol.BlockEntry) (BlockRegistry, erro
 	registry.sortForNetworkLocked()
 	for rid, block := range registry.blocks {
 		name, properties := block.EncodeBlock()
-		if _, custom := implementations[name]; !custom {
-			continue
-		}
-		if implementation, ok := DefaultBlockRegistry.BlockByName(name, properties); ok {
-			registry.blocks[rid] = implementation
+		if _, custom := implementations[name]; custom {
+			if implementation, ok := DefaultBlockRegistry.BlockByName(name, properties); ok {
+				registry.blocks[rid] = implementation
+			}
+		} else if state, unknown := block.(unknownBlock); unknown && len(state.Properties) == 0 {
+			if implementation, ok := networkBlocks[state.Name]; ok {
+				registry.blocks[rid] = implementation
+			}
 		}
 	}
 	registry.customBlocks = implementations

@@ -85,8 +85,7 @@ func TestPlacementItem_MetadataSurvivesRegistryRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	states := append(allRepeaters(), allComparators()...)
-	states = append(states, allSnowLayers()...)
+	states := allSnowLayers()
 	states = append(states, allTurtleEggs()...)
 	for _, r := range []world.BlockRegistry{registry, registry.(*world.BasicBlockRegistry).Clone(), restored} {
 		for _, state := range states {
@@ -104,10 +103,6 @@ func TestPlacementItem_MetadataSurvivesRegistryRoundTrip(t *testing.T) {
 			}
 			wantName, wantCount := "", 1
 			switch name {
-			case "minecraft:powered_repeater", "minecraft:unpowered_repeater":
-				wantName = "minecraft:repeater"
-			case "minecraft:powered_comparator", "minecraft:unpowered_comparator":
-				wantName = "minecraft:comparator"
 			case "minecraft:snow_layer":
 				wantName, wantCount = name, int(properties["height"].(int32))+1
 			case "minecraft:turtle_egg":

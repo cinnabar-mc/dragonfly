@@ -107,6 +107,18 @@ func (chunk *Chunk) SetBlockEntityData(pos cube.Pos, data map[string]any) {
 	if data != nil && pos.OutOfBounds(chunk.r) {
 		return
 	}
+	chunk.SetOwnedBlockEntityData(pos, CloneBlockEntityData(data))
+}
+
+// SetOwnedBlockEntityData stores raw NBT at the position passed as
+// SetBlockEntityData does, but keeps data itself instead of a copy. The chunk
+// takes ownership: the caller must not modify data, or any map or list it
+// holds, after the call. Use it for data built for this chunk alone, such as a
+// fresh decode. Nil deletes the entry.
+func (chunk *Chunk) SetOwnedBlockEntityData(pos cube.Pos, data map[string]any) {
+	if data != nil && pos.OutOfBounds(chunk.r) {
+		return
+	}
 
 	chunk.blockEntitiesMu.Lock()
 	defer chunk.blockEntitiesMu.Unlock()
@@ -124,7 +136,7 @@ func (chunk *Chunk) SetBlockEntityData(pos cube.Pos, data map[string]any) {
 	if chunk.blockEntities == nil {
 		chunk.blockEntities = make(map[cube.Pos]map[string]any, 1)
 	}
-	chunk.blockEntities[pos] = CloneBlockEntityData(data)
+	chunk.blockEntities[pos] = data
 }
 
 // ClearBlockEntityDataInRange clears raw block entity NBT entries within the inclusive position range passed.
@@ -270,9 +282,11 @@ func (chunk *Chunk) SetBiome(x uint8, y int16, z uint8, biome uint32) {
 // biome IDs are stored, with no indices for a uniform section. As with SetBiome, y must
 // be within the Chunk's vertical range.
 func (chunk *Chunk) SetBiomeSection(y int16, biomes [4][4][4]uint32) {
-	var values [64]uint32
-	var indices [4][4][4]uint16
-	count := 0
+	var (
+		values  [64]uint32
+		indices [4][4][4]uint16
+		count   int
+	)
 	for x := range biomes {
 		for y := range biomes[x] {
 			for z, biome := range biomes[x][y] {
@@ -326,6 +340,12 @@ func (chunk *Chunk) BlockLight(x uint8, y int16, z uint8) uint8 {
 	return chunk.SubChunk(y).BlockLight(x&15, uint8(y&15), z&15)
 }
 
+// BlocksAllLight reports whether the block with runtime ID rid keeps out all
+// light, the test HighestLightBlocker uses for a column's highest blocker.
+func BlocksAllLight(br BlockRegistry, rid uint32) bool {
+	return br.FilteringBlock(rid) == 15
+}
+
 // HighestLightBlocker iterates from the highest non-empty sub chunk downwards to find the Y value of the
 // highest block that completely blocks any light from going through. If none is found, the value returned is
 // the minimum height.
@@ -346,7 +366,7 @@ func (chunk *Chunk) highestLightBlocker(x, z uint8, addOne bool) int16 {
 	for index := int16(len(chunk.sub) - 1); index >= 0; index-- {
 		if sub := chunk.sub[index]; !sub.Empty() {
 			for y := 15; y >= 0; y-- {
-				if chunk.br.FilteringBlock(sub.storages[0].At(x, uint8(y), z)) == 15 {
+				if BlocksAllLight(chunk.br, sub.storages[0].At(x, uint8(y), z)) {
 					return int16(y) | chunk.SubY(index) + plus
 				}
 			}

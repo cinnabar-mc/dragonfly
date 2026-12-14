@@ -8,13 +8,9 @@ import (
 
 // doorPlacementPosition keeps a replaceable clicked cell or uses a solid block's top face.
 func doorPlacementPosition(pos cube.Pos, face cube.Face, tx *world.Tx, door world.Block) (cube.Pos, bool) {
-	if !replaceableWith(tx, pos, door) {
-		if face != cube.FaceUp {
-			return pos, false
-		}
-		pos = pos.Side(cube.FaceUp)
-	}
-	if !replaceableWith(tx, pos, door) || !replaceableWith(tx, pos.Side(cube.FaceUp), door) {
+	var used bool
+	pos, face, used = firstReplaceable(tx, pos, face, door)
+	if !used || face != cube.FaceUp || !replaceableWith(tx, pos.Side(cube.FaceUp), door) {
 		return pos, false
 	}
 	below := pos.Side(cube.FaceDown)

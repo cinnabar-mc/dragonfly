@@ -44,6 +44,24 @@ func TestExposure(t *testing.T) {
 	}
 }
 
+// countingSource counts how often each block of open air is read.
+type countingSource map[cube.Pos]int
+
+func (s countingSource) Block(pos cube.Pos) world.Block {
+	s[pos]++
+	return Air{}
+}
+
+func TestExposure_ReadsNearbyBlocksOnce(t *testing.T) {
+	src := countingSource{}
+	(ExplosionConfig{}).Exposure(src, mgl64.Vec3{.5, .5, .5}, cube.Box(2.2, 0, .2, 2.8, 1.8, .8))
+	for pos, reads := range src {
+		if reads != 1 {
+			t.Errorf("block %v was read %d times, want once", pos, reads)
+		}
+	}
+}
+
 func TestExplosionImpact(t *testing.T) {
 	origin := mgl64.Vec3{0, .5, .5}
 	entityPos := mgl64.Vec3{2, .5, .5}

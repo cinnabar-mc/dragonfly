@@ -64,7 +64,7 @@ func (c Carrot) UseOnBlock(pos cube.Pos, face cube.Face, _ mgl64.Vec3, tx *world
 
 // BreakInfo ...
 func (c Carrot) BreakInfo() BreakInfo {
-	return cropBreakInfo(0, nothingEffective, cropDrop{item: c, count: func(enchantments []item.Enchantment) int {
+	return cropBreakInfo(0, hoeEffective, cropDrop{item: c, count: func(enchantments []item.Enchantment) int {
 		if c.Growth < 7 {
 			return 1
 		}
@@ -104,4 +104,14 @@ func allCarrots() (carrots []world.Block) {
 		carrots = append(carrots, Carrot{crop{Growth: growth}})
 	}
 	return
+}
+
+// WithAmbientState ...
+func (c Carrot) WithAmbientState(b world.Block) (world.Block, bool) {
+	other, ok := b.(Carrot)
+	if !ok {
+		return c, false
+	}
+	c.Growth = other.Growth
+	return c, true
 }
