@@ -267,6 +267,12 @@ func (c ExplosionConfig) Exposure(src world.BlockSource, origin mgl64.Vec3, box 
 	liquids, underwater := src.(world.LiquidSource)
 	underwater = underwater && c.SuppressUnderwaterImpact
 
+	// The rays share an origin, so they cross the same few blocks over and over.
+	var cells [64]struct {
+		pos    cube.Pos
+		block  world.Block
+		liquid bool
+	}
 	var checks, misses float64
 	for x := 0.0; x <= 1.0; x += step[0] {
 		for y := 0.0; y <= 1.0; y += step[1] {
@@ -285,13 +291,17 @@ func (c ExplosionConfig) Exposure(src world.BlockSource, origin mgl64.Vec3, box 
 
 				var collided bool
 				trace.TraverseBlocks(origin, point, func(pos cube.Pos) (cont bool) {
-					if underwater {
-						if _, liquid := liquids.Liquid(pos); liquid {
-							collided = true
-							return false
+					cell := &cells[pos[0]&3|pos[1]&3<<2|pos[2]&3<<4]
+					if cell.block == nil && !cell.liquid || cell.pos != pos {
+						cell.pos = pos
+						if underwater {
+							_, cell.liquid = liquids.Liquid(pos)
+						}
+						if !cell.liquid {
+							cell.block = src.Block(pos)
 						}
 					}
-					collided = trace.BlockIntersects(pos, src, src.Block(pos), origin, point)
+					collided = cell.liquid || trace.BlockIntersects(pos, src, cell.block, origin, point)
 					return !collided
 				})
 

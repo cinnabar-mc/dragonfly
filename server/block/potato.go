@@ -84,7 +84,7 @@ func (p Potato) BreakInfo() BreakInfo {
 			return 0
 		}})
 	}
-	return cropBreakInfo(0, nothingEffective, drops...)
+	return cropBreakInfo(0, hoeEffective, drops...)
 }
 
 // CompostChance ...
@@ -118,4 +118,14 @@ func allPotato() (potato []world.Block) {
 		potato = append(potato, Potato{crop{Growth: i}})
 	}
 	return
+}
+
+// WithAmbientState ...
+func (p Potato) WithAmbientState(b world.Block) (world.Block, bool) {
+	other, ok := b.(Potato)
+	if !ok {
+		return p, false
+	}
+	p.Growth = other.Growth
+	return p, true
 }

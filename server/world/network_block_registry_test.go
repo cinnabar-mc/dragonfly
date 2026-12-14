@@ -3,6 +3,8 @@ package world
 import (
 	"testing"
 
+	sharedregistry "github.com/cinnabar-mc/protocolgen/generated/data/registry"
+	"github.com/sandertv/gophertunnel/minecraft/nbt"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 )
 
@@ -30,8 +32,9 @@ func TestNewNetworkBlockRegistry_NegotiatedVanillaBlocks(t *testing.T) {
 				advertised[entry.Name] = true
 			}
 			for _, block := range DataDrivenBlocks() {
-				if _, ok := registry.StateToRuntimeID(block.Name, nil); ok != advertised[block.Name] {
-					t.Errorf("%s present = %t, advertised = %t", block.Name, ok, advertised[block.Name])
+				want := advertised[block.Name] || !sharedregistry.DefinitionOnly(block.Name)
+				if _, ok := registry.StateToRuntimeID(block.Name, nil); ok != want {
+					t.Errorf("%s present = %t, want %t", block.Name, ok, want)
 				}
 			}
 			if tc.name == "all" {
@@ -55,8 +58,9 @@ func TestNewNetworkBlockRegistry_BuiltInRuntimeIDsWithoutOptionalBlocks(t *testi
 		name string
 		id   uint32
 	}{
-		{"minecraft:oak_log", 1807}, {"minecraft:stone", 3219},
-		{"minecraft:grass_block", 15280}, {"minecraft:barrier", 15830}, {"minecraft:air", 17761},
+		{"minecraft:oak_log", 1969}, {"minecraft:stone", 3381}, {"minecraft:andesite", 3379},
+		{"minecraft:calcite_wall", 4147}, {"minecraft:grass_block", 16090},
+		{"minecraft:barrier", 16640}, {"minecraft:air", 18571},
 	} {
 		if got, ok := registry.StateToRuntimeID(tc.name, nil); !ok || got != tc.id {
 			t.Errorf("%s runtime ID = (%d, %t), want %d", tc.name, got, ok, tc.id)
@@ -122,6 +126,28 @@ func TestNewNetworkBlockRegistry_AdvertisedOrder(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestDataDrivenBlocksMatchSharedClassification(t *testing.T) {
+	var shared struct {
+		Blocks []DataDrivenBlock `nbt:"blocks"`
+	}
+	if err := nbt.UnmarshalEncoding(sharedregistry.DataDrivenBlocksNBT(), &shared, nbt.LittleEndian); err != nil {
+		t.Fatal(err)
+	}
+	missing := map[string]bool{}
+	for _, block := range shared.Blocks {
+		missing[block.Name] = true
+	}
+	for _, block := range DataDrivenBlocks() {
+		if !missing[block.Name] {
+			t.Errorf("%s is not in the shared catalog", block.Name)
+		}
+		delete(missing, block.Name)
+	}
+	for name := range missing {
+		t.Errorf("shared catalog block %s is missing", name)
 	}
 }
 
@@ -206,4 +232,16 @@ func TestNewNetworkBlockRegistry_InheritedCustomBlocks(t *testing.T) {
 	if _, ok := seed.StateToRuntimeID("test:unregistered", map[string]any{"test:variant": int32(99)}); !ok || len(seed.CustomBlocks()) != 1 {
 		t.Fatal("network registry construction mutated the default registry")
 	}
+}
+
+// A block with properties could match a state whose properties the server renamed or repeats.
+func TestRegisterNetworkBlock_RejectsProperties(t *testing.T) {
+	block := unknownBlock{BlockState: BlockState{Name: "test:network_block", Properties: map[string]any{"test:variant": int32(0)}}}
+	t.Cleanup(func() { delete(networkBlocks, block.Name) })
+	defer func() {
+		if recover() == nil {
+			t.Fatal("registered a network block with properties")
+		}
+	}()
+	RegisterNetworkBlock(block)
 }

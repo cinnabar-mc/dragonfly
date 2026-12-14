@@ -22,8 +22,8 @@ import (
 	"github.com/df-mc/dragonfly/server/session"
 	"github.com/df-mc/go-nethernet"
 	"github.com/df-mc/go-nethernet/endpoint"
-	"github.com/pion/ice/v4"
-	"github.com/pion/webrtc/v4"
+	"github.com/pion/ice/v5"
+	"github.com/pion/webrtc/v5"
 	"github.com/sandertv/gophertunnel/minecraft"
 )
 
@@ -178,6 +178,13 @@ func ListenNetwork(conf Config, network minecraft.Network, address string) (List
 // NetherNetConfig may be used to create a NetherNet Listener for a Server, accepting
 // connections negotiated over a plaintext HTTP signaling endpoint. Its Listener method
 // matches the Config.Listeners function signature.
+//
+// Clients joining by address request '/v1/join' over HTTPS before plain HTTP, on the
+// server port and, for port 19132, also on 443 and 80, then join over RakNet if nothing
+// answers within a few seconds (see the go-nethernet endpoint package). So terminate
+// HTTPS with a trusted certificate on one of those ports to avoid the trust prompt, keep
+// RakNet listening while clients may fall back to it, and make sure every probed port
+// answers or refuses quickly: one that silently drops packets delays every join.
 type NetherNetConfig struct {
 	// Address is the TCP address the HTTP signaling endpoint is served on. HTTPS should
 	// be terminated by a reverse proxy.
@@ -281,10 +288,13 @@ func (nc NetherNetConfig) Listener(conf Config) (Listener, error) {
 	}
 
 	var deferred closeFuncs
-	settingEngine := webrtc.SettingEngine{}
+	settingEngine := nethernet.NewSettingEngine()
 	if ports := nc.UDPPorts; ports.Min != 0 && ports.Min == ports.Max {
 		mux, err := ice.NewMultiUDPMuxFromPort(int(ports.Min))
 		if err != nil {
+			if mux != nil {
+				_ = mux.Close()
+			}
 			return nil, fmt.Errorf("allocate UDP mux: %w", err)
 		}
 		deferred.deferClose(mux.Close)

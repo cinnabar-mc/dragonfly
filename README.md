@@ -15,6 +15,11 @@ Running Dragonfly requires at least **Go 1.26**. After starting the server throu
 more detailed info.
 
 #### Installation as library
+
+The commands below install upstream Dragonfly. To use this fork, replace `github.com/df-mc/dragonfly` in your main module
+and copy the `replace` directives from the same revision’s [go.mod](go.mod). Go ignores dependency replacements,
+so go-nethernet and WebRTC would otherwise use incompatible APIs.
+
 ```shell
 go mod init github.com/user/module
 go get github.com/df-mc/dragonfly

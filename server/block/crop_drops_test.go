@@ -119,3 +119,18 @@ func possibleDropNames(info BreakInfo) []string {
 	slices.Sort(names)
 	return names
 }
+
+// TestCrops_HoeIsEffective keeps the hoe as the tool for the crops farmed with
+// one, without changing how fast they break.
+func TestCrops_HoeIsEffective(t *testing.T) {
+	hoe := item.NewStack(item.Hoe{Tier: item.ToolTierDiamond}, 1)
+	for _, crop := range []world.Block{WheatSeeds{}, Carrot{}, Potato{}, BeetrootSeeds{}, NetherWart{}} {
+		info := crop.(Breakable).BreakInfo()
+		if !info.Effective(hoe.Item().(item.Tool)) || info.Effective(item.Pickaxe{Tier: item.ToolTierDiamond}) {
+			t.Fatalf("%T: want only the hoe effective", crop)
+		}
+		if d := BreakDuration(crop, hoe, BreakContext{}); d != 0 {
+			t.Fatalf("%T: hoe break duration = %v, want instant", crop, d)
+		}
+	}
+}

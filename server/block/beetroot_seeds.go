@@ -50,7 +50,7 @@ func (b BeetrootSeeds) UseOnBlock(pos cube.Pos, face cube.Face, _ mgl64.Vec3, tx
 
 // BreakInfo ...
 func (b BeetrootSeeds) BreakInfo() BreakInfo {
-	return cropBreakInfo(0, nothingEffective, cropSeedDrops(b, item.Beetroot{}, b.Growth)...)
+	return cropBreakInfo(0, hoeEffective, cropSeedDrops(b, item.Beetroot{}, b.Growth)...)
 }
 
 // CompostChance ...
@@ -84,4 +84,14 @@ func allBeetroot() (beetroot []world.Block) {
 		beetroot = append(beetroot, BeetrootSeeds{crop: crop{Growth: i}})
 	}
 	return
+}
+
+// WithAmbientState ...
+func (s BeetrootSeeds) WithAmbientState(b world.Block) (world.Block, bool) {
+	other, ok := b.(BeetrootSeeds)
+	if !ok {
+		return s, false
+	}
+	s.Growth = other.Growth
+	return s, true
 }

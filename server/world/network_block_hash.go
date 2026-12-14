@@ -19,8 +19,8 @@ const NetworkHashSaltProperty = "dragonfly:network_hash_salt"
 // others succeeds within a few salts.
 const maxNetworkHashSalt = 1 << 16
 
-// indexNetworkHashesLocked builds networkhashToRids from ridsToNetworkhash, after salting colliding custom blocks if
-// the registry uses hashed network IDs. A shared hash maps to the lowest runtime ID. br.mu must be held.
+// indexNetworkHashesLocked builds networkhashToRids from ridsToNetworkhash for a registry with hashed network IDs,
+// after salting its colliding custom blocks. br.mu must be held.
 func (br *BasicBlockRegistry) indexNetworkHashesLocked() error {
 	br.networkHashSalts = nil
 	if br.hashedNetworkIDs {

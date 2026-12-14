@@ -196,7 +196,9 @@ func TestLoaderWorldChangeSeparatesWaitingAllowances(t *testing.T) {
 		l := NewLoader(1, w, NopViewer{})
 		l.Load(tx, 1)
 		old := l.queued
-		l.ChangeWorld(tx, other)
+		if err := other.Do(func(tx *Tx) { l.ChangeWorld(tx, other) }).Wait(context.Background()); err != nil {
+			t.Fatal(err)
+		}
 		if l.queued == old || l.queued.Load() != 0 || len(l.pending) != 0 {
 			t.Fatal("new world inherited an old waiting allowance")
 		}
@@ -205,6 +207,32 @@ func TestLoaderWorldChangeSeparatesWaitingAllowances(t *testing.T) {
 			t.Fatal("old completion changed the new world's allowance")
 		}
 		other.Do(func(tx *Tx) { l.Close(tx) })
+	})
+}
+
+func TestLoaderReturnsBeforeDepartureRuns(t *testing.T) {
+	withQueuedChunkWorld(t, func(tx *Tx) {
+		w := tx.World()
+		other := Config{Synchronous: true}.New()
+		defer other.Close()
+		l := NewLoader(1, w, NopViewer{})
+		defer l.Close(tx)
+		c := tx.chunk(ChunkPos{})
+		l.Load(tx, 1)
+		if err := other.Do(func(tx *Tx) { l.ChangeWorld(tx, other) }).Wait(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		l.ChangeWorld(tx, w)
+		if len(c.loaders) != 0 {
+			t.Fatal("return kept a stale chunk subscription")
+		}
+		l.Load(tx, 1)
+		for len(w.queue) > 0 {
+			(<-w.queue).Run(w)
+		}
+		if len(c.loaders) != 1 || c.loaders[0] != l {
+			t.Fatal("delayed departure dropped the new subscription")
+		}
 	})
 }
 

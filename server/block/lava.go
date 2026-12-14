@@ -44,6 +44,11 @@ func (l Lava) ReplaceableBy(b world.Block) bool {
 	return true
 }
 
+// ModifyFallDistance ends the fall of an entity inside the lava.
+func (Lava) ModifyFallDistance(float64) float64 {
+	return 0
+}
+
 // EntityInside ...
 func (l Lava) EntityInside(_ cube.Pos, _ *world.Tx, e world.Entity) {
 	if fallEntity, ok := e.(fallDistanceEntity); ok {
@@ -246,3 +251,14 @@ func (LavaDamageSource) ReducedByResistance() bool { return true }
 func (LavaDamageSource) ReducedByArmour() bool     { return true }
 func (LavaDamageSource) Fire() bool                { return true }
 func (LavaDamageSource) IgnoreTotem() bool         { return false }
+
+// WithAmbientState ...
+func (l Lava) WithAmbientState(b world.Block) (world.Block, bool) {
+	other, ok := b.(Lava)
+	if !ok {
+		return l, false
+	}
+	// A source turns between still and flowing on its own as it is ticked.
+	l.Still = other.Still
+	return l, true
+}

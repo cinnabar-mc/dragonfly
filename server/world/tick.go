@@ -376,21 +376,22 @@ func (queue *scheduledTickQueue) schedule(br BlockRegistry, pos cube.Pos, b Bloc
 	queue.ticks = append(queue.ticks, scheduledTick{pos: pos, t: resTick, b: b, bhash: index.hash})
 }
 
-// replaceState retains deadlines when a derived block state changes its full hash.
-func (queue *scheduledTickQueue) replaceState(br BlockRegistry, pos cube.Pos, before, after Block) {
-	oldIndex := scheduledTickIndex{pos: pos, hash: br.BlockHash(before)}
-	deadline, ok := queue.furthestTicks[oldIndex]
+// retarget moves the ticks scheduled at pos for from over to to, for a block whose state changed
+// without a block update, so that they still run.
+func (queue *scheduledTickQueue) retarget(br BlockRegistry, pos cube.Pos, from, to Block) {
+	old := scheduledTickIndex{pos: pos, hash: br.BlockHash(from)}
+	furthest, ok := queue.furthestTicks[old]
 	if !ok {
 		return
 	}
-	newIndex := scheduledTickIndex{pos: pos, hash: br.BlockHash(after)}
-	for i := range queue.ticks {
-		if tick := &queue.ticks[i]; tick.pos == pos && tick.bhash == oldIndex.hash {
-			tick.b, tick.bhash = after, newIndex.hash
+	index := scheduledTickIndex{pos: pos, hash: br.BlockHash(to)}
+	for i, t := range queue.ticks {
+		if t.pos == pos && t.bhash == old.hash {
+			queue.ticks[i].b, queue.ticks[i].bhash = to, index.hash
 		}
 	}
-	delete(queue.furthestTicks, oldIndex)
-	queue.furthestTicks[newIndex] = max(queue.furthestTicks[newIndex], deadline)
+	delete(queue.furthestTicks, old)
+	queue.furthestTicks[index] = max(queue.furthestTicks[index], furthest)
 }
 
 // fromChunk returns all scheduled ticks positioned within a ChunkPos.

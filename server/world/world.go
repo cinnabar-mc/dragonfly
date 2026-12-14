@@ -443,7 +443,7 @@ func (tx *Tx) setBlock(pos cube.Pos, b Block, opts *SetOpts) {
 		if after == nil {
 			after = w.conf.Blocks.Air()
 		}
-		w.scheduledUpdates.replaceState(w.conf.Blocks, pos, oldBlock, after)
+		w.scheduledUpdates.retarget(w.conf.Blocks, pos, oldBlock, after)
 	}
 
 	if !opts.KeepRedstonePower && (redstoneAfterRelevant || (needOldBlock && isRedstoneRelevant(oldBlock))) {
@@ -592,24 +592,14 @@ func (tx *Tx) liquid(pos cube.Pos) (Liquid, bool) {
 	c := tx.chunk(chunkPosFromBlockPos(pos))
 	x, y, z := uint8(pos[0]), int16(pos[1]), uint8(pos[2])
 
-	id := c.Block(x, y, z, 0)
-	b, ok := w.conf.Blocks.BlockByRuntimeID(id)
-	if !ok {
-		w.conf.Log.Error("Liquid: no block with runtime ID", "ID", id)
-		return nil, false
-	}
-	if liq, ok := b.(Liquid); ok {
-		return liq, true
-	}
-	id = c.Block(x, y, z, 1)
-
-	b, ok = w.conf.Blocks.BlockByRuntimeID(id)
-	if !ok {
-		w.conf.Log.Error("Liquid: no block with runtime ID", "ID", id)
-		return nil, false
-	}
-	liq, ok := b.(Liquid)
-	return liq, ok
+	return LiquidFromLayers(func(layer uint8) (Block, bool) {
+		id := c.Block(x, y, z, layer)
+		b, ok := w.conf.Blocks.BlockByRuntimeID(id)
+		if !ok {
+			w.conf.Log.Error("Liquid: no block with runtime ID", "ID", id)
+		}
+		return b, ok
+	})
 }
 
 // setLiquid sets a Liquid at a specific position in the World. Unlike
@@ -1293,6 +1283,8 @@ func (w *World) close() {
 	w.closeAcceptingEntityTasks.Store(true)
 	w.scheduleMu.Unlock()
 	<-w.exec(func(tx *Tx) {
+		w.removeDepartedLoaders(tx)
+
 		// Let user code run anything that needs to be finished before closing.
 		w.Handler().HandleClose(tx)
 		tx.runDeferred()
@@ -1363,6 +1355,25 @@ func (w *World) addViewer(tx *Tx, c *Column, loader *Loader) {
 	}
 }
 
+// removeLoader removes a Loader from all chunks it is viewing.
+func (w *World) removeLoader(tx *Tx, loader *Loader) {
+	for pos := range w.chunks {
+		w.removeViewer(tx, pos, loader)
+	}
+}
+
+// removeDepartedLoaders removes all Loaders that changed to another World after
+// this World started closing, when their removal could no longer be scheduled.
+func (w *World) removeDepartedLoaders(tx *Tx) {
+	for pos, c := range w.chunks {
+		for _, l := range slices.Clone(c.loaders) {
+			if l.World() != w {
+				w.removeViewer(tx, pos, l)
+			}
+		}
+	}
+}
+
 // removeViewer removes a viewer from a chunk position. All entities will be
 // hidden from the viewer and no more calls will be made when events in the
 // chunk happen.
@@ -1374,14 +1385,18 @@ func (w *World) removeViewer(tx *Tx, pos ChunkPos, loader *Loader) {
 	if !ok {
 		return
 	}
-	if i := slices.Index(c.loaders, loader); i != -1 {
-		c.viewers = slices.Delete(c.viewers, i, i+1)
-		c.loaders = slices.Delete(c.loaders, i, i+1)
+	i := slices.Index(c.loaders, loader)
+	if i == -1 {
+		return
 	}
+	// The loader may have been closed in another World, which clears its viewer.
+	viewer := c.viewers[i]
+	c.viewers = slices.Delete(c.viewers, i, i+1)
+	c.loaders = slices.Delete(c.loaders, i, i+1)
 
 	// Hide all entities in the chunk from the viewer.
 	for _, entity := range c.Entities {
-		loader.viewer.HideEntity(entity.mustEntity(tx))
+		viewer.HideEntity(entity.mustEntity(tx))
 	}
 }
 

@@ -25,7 +25,7 @@ func (c Crossbow) Charge(releaser Releaser, _ *world.Tx, ctx *UseContext, durati
 	creative := releaser.GameMode().CreativeInventory()
 	held, left := releaser.HeldItems()
 
-	if chargeDuration, _ := c.chargeDuration(held); duration < chargeDuration {
+	if chargeDuration, _ := c.ChargeDuration(held); duration < chargeDuration {
 		return false
 	}
 	projectileItem, ok := c.findProjectile(releaser, ctx)
@@ -52,7 +52,7 @@ func (c Crossbow) ContinueCharge(releaser Releaser, tx *world.Tx, ctx *UseContex
 		return
 	}
 
-	chargeDuration, qcLevel := c.chargeDuration(held)
+	chargeDuration, qcLevel := c.ChargeDuration(held)
 	if duration.Seconds() <= 0.1 {
 		tx.PlaySound(releaser.Position(), sound.CrossbowLoad{Stage: sound.CrossbowLoadingStart, QuickCharge: qcLevel > 0})
 	}
@@ -73,9 +73,9 @@ func (c Crossbow) ContinueCharge(releaser Releaser, tx *world.Tx, ctx *UseContex
 	}
 }
 
-// chargeDuration calculates the duration required to charge the crossbow and
-// the quick charge enchantment level, if any.
-func (c Crossbow) chargeDuration(s Stack) (dur time.Duration, quickChargeLvl int) {
+// ChargeDuration calculates the duration required to charge the crossbow in the
+// stack passed and its quick charge enchantment level, if any.
+func (Crossbow) ChargeDuration(s Stack) (dur time.Duration, quickChargeLvl int) {
 	dur, lvl := time.Duration(1.25*float64(time.Second)), 0
 	for _, enchant := range s.Enchantments() {
 		if q, ok := enchant.Type().(interface{ ChargeDuration(int) time.Duration }); ok {

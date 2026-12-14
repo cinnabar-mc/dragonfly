@@ -47,7 +47,7 @@ func (s WheatSeeds) UseOnBlock(pos cube.Pos, face cube.Face, _ mgl64.Vec3, tx *w
 
 // BreakInfo ...
 func (s WheatSeeds) BreakInfo() BreakInfo {
-	return cropBreakInfo(0, nothingEffective, cropSeedDrops(s, item.Wheat{}, s.Growth)...)
+	return cropBreakInfo(0, hoeEffective, cropSeedDrops(s, item.Wheat{}, s.Growth)...)
 }
 
 // CompostChance ...
@@ -81,4 +81,14 @@ func allWheat() (wheat []world.Block) {
 		wheat = append(wheat, WheatSeeds{crop{Growth: i}})
 	}
 	return
+}
+
+// WithAmbientState ...
+func (s WheatSeeds) WithAmbientState(b world.Block) (world.Block, bool) {
+	other, ok := b.(WheatSeeds)
+	if !ok {
+		return s, false
+	}
+	s.Growth = other.Growth
+	return s, true
 }

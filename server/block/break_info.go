@@ -120,7 +120,8 @@ func BreakDuration(b world.Block, i item.Stack, ctx BreakContext) time.Duration 
 	} else {
 		progress /= 100
 	}
-	if positive > 0 {
+	// Java servers apply Haste to the mining speed only, and Geyser rejects a break of its obsidian timed any faster.
+	if o, _ := b.(Obsidian); positive > 0 && !o.Geyser {
 		progress = float32(float64(progress) * math.Pow(hasteProgressBase, float64(positive)))
 	}
 	if ctx.MiningFatigueLevel > 0 {
