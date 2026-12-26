@@ -16,13 +16,36 @@ import (
 // but also solves issues with block entities such as item frames and lecterns as of v1.19.10.
 const subChunkRequests = true
 
+// Above this threshold, send terrain inline until the client acknowledges pending blobs.
+const pendingBlobThreshold = 4096
+
 // ViewChunk ...
 func (s *Session) ViewChunk(pos world.ChunkPos, dim world.Dimension, blockEntities map[cube.Pos]world.Block, c *chunk.Chunk) {
-	if !s.conn.ClientCacheEnabled() {
-		s.sendNetworkChunk(pos, dim, c, blockEntities)
+	if !subChunkRequests {
+		if s.conn.ClientCacheEnabled() {
+			s.sendBlobHashes(pos, dim, c, blockEntities)
+		} else {
+			s.sendNetworkChunk(pos, dim, c, blockEntities)
+		}
 		return
 	}
-	s.sendBlobHashes(pos, dim, c, blockEntities)
+
+	biomes := chunk.EncodeBiomes(c, chunk.NetworkEncoding)
+	count, limit := chunk.RequestModeLevelChunk(c)
+	pk := &packet.LevelChunk{
+		Dimension:     s.dimensionID(dim),
+		SubChunkCount: count,
+		Position:      protocol.ChunkPos(pos),
+		SubChunkLimit: limit,
+	}
+	if hash, ok := s.trackBlob(biomes); ok {
+		pk.CacheEnabled = true
+		pk.BlobHashes = []uint64{hash}
+		pk.RawPayload = []byte{0}
+	} else {
+		pk.RawPayload = append(biomes, 0)
+	}
+	s.writePacket(pk)
 }
 
 // ViewSubChunks ...
@@ -91,12 +114,10 @@ func (s *Session) subChunkEntry(
 	}
 
 	entry := heightMaps.Entry(ind, offset, serialisedSubChunk, blockEntityData)
-	if s.conn.ClientCacheEnabled() {
-		if hash := xxhash.Sum64(serialisedSubChunk); s.trackBlob(hash, serialisedSubChunk) {
-			transaction[hash] = struct{}{}
-			entry.BlobHash = protocol.Option(hash)
-			entry.RawPayload = protocol.Option(blockEntityData)
-		}
+	if hash, ok := s.trackBlob(serialisedSubChunk); ok {
+		transaction[hash] = struct{}{}
+		entry.BlobHash = protocol.Option(hash)
+		entry.RawPayload = protocol.Option(blockEntityData)
 	}
 	return entry
 }
@@ -110,23 +131,6 @@ func (s *Session) dimensionID(dim world.Dimension) int32 {
 // sendBlobHashes sends chunk blob hashes of the data of the chunk and stores the data in a map of blobs. Only
 // data that the client doesn't yet have will be sent over the network.
 func (s *Session) sendBlobHashes(pos world.ChunkPos, dim world.Dimension, c *chunk.Chunk, blockEntities map[cube.Pos]world.Block) {
-	if subChunkRequests {
-		biomes := chunk.EncodeBiomes(c, chunk.NetworkEncoding)
-		if hash := xxhash.Sum64(biomes); s.trackBlob(hash, biomes) {
-			count, limit := chunk.RequestModeLevelChunk(c)
-			s.writePacket(&packet.LevelChunk{
-				Dimension:     s.dimensionID(dim),
-				SubChunkCount: count,
-				Position:      protocol.ChunkPos(pos),
-				SubChunkLimit: limit,
-				BlobHashes:    []uint64{hash},
-				RawPayload:    []byte{0},
-				CacheEnabled:  true,
-			})
-			return
-		}
-	}
-
 	var (
 		data   = chunk.Encode(c, chunk.NetworkEncoding)
 		count  = uint32(len(data.SubChunks))
@@ -140,12 +144,12 @@ func (s *Session) sendBlobHashes(pos world.ChunkPos, dim world.Dimension, c *chu
 	}
 
 	s.blobMu.Lock()
-	s.openChunkTransactions = append(s.openChunkTransactions, m)
-	if l := len(s.blobs); l > 4096 {
+	if len(s.blobs) > pendingBlobThreshold {
 		s.blobMu.Unlock()
-		s.conf.Log.Error("too many blobs pending", "n", l)
+		s.sendNetworkChunk(pos, dim, c, blockEntities)
 		return
 	}
+	s.openChunkTransactions = append(s.openChunkTransactions, m)
 	for i := range hashes {
 		s.blobs[hashes[i]] = blobs[i]
 	}
@@ -174,18 +178,6 @@ func (s *Session) sendBlobHashes(pos world.ChunkPos, dim world.Dimension, c *chu
 
 // sendNetworkChunk sends a network encoded chunk to the client.
 func (s *Session) sendNetworkChunk(pos world.ChunkPos, dim world.Dimension, c *chunk.Chunk, blockEntities map[cube.Pos]world.Block) {
-	if subChunkRequests {
-		count, limit := chunk.RequestModeLevelChunk(c)
-		s.writePacket(&packet.LevelChunk{
-			Dimension:     s.dimensionID(dim),
-			SubChunkCount: count,
-			Position:      protocol.ChunkPos(pos),
-			SubChunkLimit: limit,
-			RawPayload:    append(chunk.EncodeBiomes(c, chunk.NetworkEncoding), 0),
-		})
-		return
-	}
-
 	data := chunk.Encode(c, chunk.NetworkEncoding)
 
 	entities := make([]chunk.BlockEntity, 0, len(blockEntities))
@@ -208,16 +200,17 @@ func (s *Session) sendNetworkChunk(pos world.ChunkPos, dim world.Dimension, c *c
 	})
 }
 
-// trackBlob attempts to track the given blob. If the player has too many pending blobs, it returns false and closes the
-// connection.
-func (s *Session) trackBlob(hash uint64, blob []byte) bool {
+// trackBlob returns the hash to advertise, or false if the payload must travel inline.
+func (s *Session) trackBlob(blob []byte) (uint64, bool) {
+	if !s.conn.ClientCacheEnabled() {
+		return 0, false
+	}
+	hash := xxhash.Sum64(blob)
 	s.blobMu.Lock()
-	if l := len(s.blobs); l > 4096 {
-		s.blobMu.Unlock()
-		s.conf.Log.Error("too many blobs pending", "n", l)
-		return false
+	defer s.blobMu.Unlock()
+	if len(s.blobs) > pendingBlobThreshold {
+		return 0, false
 	}
 	s.blobs[hash] = blob
-	s.blobMu.Unlock()
-	return true
+	return hash, true
 }
