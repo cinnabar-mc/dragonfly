@@ -12,6 +12,7 @@ import (
 	"github.com/df-mc/dragonfly/server/world"
 	"github.com/df-mc/dragonfly/server/world/chunk"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
+	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
 )
 
 // subChunkCacheConn supplies only the connection fact used to build an entry.
@@ -129,6 +130,59 @@ func TestSessionSubChunkEntryCacheContract(t *testing.T) {
 				t.Fatalf("entry changed actor-owned metadata: %v", actor.data)
 			}
 		})
+	}
+}
+
+// Cache pressure must not drop columns or leave the loader waiting for unsent hashes.
+func TestSessionChunkBurstAtBlobLimit(t *testing.T) {
+	world.DefaultBlockRegistry.Finalize()
+	t.Parallel()
+
+	const burst, pending = 32, 4097
+	var logs bytes.Buffer
+	s := newSubChunkTestSession(true, pending)
+	s.conf.Log = slog.New(slog.NewTextHandler(&logs, nil))
+	s.packets = make(chan packet.Packet, burst)
+	col, index, _, _, _ := nativeSubChunkColumn()
+	biomes := chunk.EncodeBiomes(col.Chunk, chunk.NetworkEncoding)
+	inline := append(biomes, 0)
+	count, limit := chunk.RequestModeLevelChunk(col.Chunk)
+	for x := range int32(burst) {
+		s.ViewChunk(world.ChunkPos{x, -3}, world.Overworld, col.BlockEntities, col.Chunk)
+	}
+	if n := len(s.openChunkTransactions); n != 0 {
+		t.Errorf("opened %d transactions for unsent hashes", n)
+	}
+	if n := len(s.packets); n != burst {
+		t.Errorf("sent %d of %d columns", n, burst)
+	}
+	for x := range int32(len(s.packets)) {
+		pk := (<-s.packets).(*packet.LevelChunk)
+		if pk.Position != (protocol.ChunkPos{x, -3}) || pk.SubChunkCount != count || pk.SubChunkLimit != limit ||
+			pk.CacheEnabled || len(pk.BlobHashes) != 0 || !bytes.Equal(pk.RawPayload, inline) {
+			t.Fatalf("column %d missing inline biomes or request metadata: %+v", x, pk)
+		}
+	}
+	entry := s.subChunkEntry(protocol.SubChunkOffset{}, index, col, chunk.NewSubChunkHeightMaps(col.Chunk), map[uint64]struct{}{})
+	if _, cached := entry.BlobHash.Value(); cached {
+		t.Fatal("advertised an untracked sub-chunk hash")
+	}
+	if logs.Len() != 0 {
+		t.Errorf("logged %d errors while the cache was full", bytes.Count(logs.Bytes(), []byte("\n")))
+	}
+	assertNativePendingBlobs(t, s, pending)
+
+	status := &packet.ClientCacheBlobStatus{HitHashes: []uint64{0}}
+	if err := (&ClientCacheBlobStatusHandler{}).Handle(status, s, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	s.ViewChunk(world.ChunkPos{burst, -3}, world.Overworld, col.BlockEntities, col.Chunk)
+	if len(s.packets) != 1 {
+		t.Fatal("missing column after acknowledgement")
+	}
+	pk := (<-s.packets).(*packet.LevelChunk)
+	if !pk.CacheEnabled || len(pk.BlobHashes) != 1 || !bytes.Equal(s.blobs[pk.BlobHashes[0]], biomes) {
+		t.Fatal("biome caching did not resume after acknowledgement")
 	}
 }
 
