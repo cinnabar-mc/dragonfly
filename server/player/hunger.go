@@ -119,11 +119,6 @@ func (m *hungerManager) canRegenerate() bool {
 	return m.Food() >= 18
 }
 
-// canSprint returns true if the food level of the player is 7 or higher.
-func (m *hungerManager) canSprint() bool {
-	return m.Food() > 6
-}
-
 // starving checks if the player is currently considered to be starving. True is returned if Food() returns 0.
 func (m *hungerManager) starving() bool {
 	return m.Food() == 0

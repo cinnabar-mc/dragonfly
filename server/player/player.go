@@ -872,10 +872,6 @@ func (p *Player) Exhaust(points float64) {
 			return
 		}
 		p.hunger.SetFood(after)
-		if before >= 7 && after <= 6 {
-			// The client will stop sprinting by itself too, but we force it just to be sure.
-			p.StopSprinting()
-		}
 	}
 	p.sendFood()
 }
@@ -1081,10 +1077,10 @@ func (p *Player) spawnLocation() (playerSpawn cube.Pos, w *world.World, spawnBlo
 }
 
 // StartSprinting makes a player start sprinting, increasing the speed of the player by 30% and making
-// particles show up under the feet. The player will only start sprinting if its food level is high enough.
-// If the player is sneaking when calling StartSprinting, it is stopped from sneaking.
+// particles show up under the feet. If the player is sneaking when calling StartSprinting, it is stopped
+// from sneaking.
 func (p *Player) StartSprinting() {
-	if !p.hunger.canSprint() && p.GameMode().AllowsTakingDamage() || p.crawling || p.sprinting {
+	if p.crawling || p.sprinting {
 		return
 	}
 	ctx := NewEventContext(p.tx, p)
@@ -2836,10 +2832,6 @@ func (p *Player) tickFood() {
 		} else if p.hunger.starving() {
 			p.starve()
 		}
-	}
-
-	if !p.hunger.canSprint() {
-		p.StopSprinting()
 	}
 
 	p.hunger.foodTick++
